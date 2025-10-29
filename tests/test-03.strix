@@ -1,0 +1,4 @@
+// More simple math on ints...
+function MultInts(int val1, int val2) : int {
+  return val1 * val2;
+}

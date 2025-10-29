@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WASM Tester</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+    }
+
+    .test { margin-bottom: 20px; }
+    .oddrow { background-color: aliceblue; }
+    .evenrow { background-color: antiquewhite; }
+
+    .pass    { color: darkgreen;  font-weight: bold; }
+    .fail    { color: darkred;    font-weight: bold; }
+    .error   { color: red;        font-weight: bold; }
+    .waiting { color: gray;       font-style: italic; }
+
+    /* === Table layout === */
+    #results-wrapper {
+      max-height: 75vh;     /*! gives a vertical scroll area */
+      overflow-x: auto;
+      max-width: 100%;
+    }
+
+    #results-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;  /* prevents uncontrolled expansion */
+      font-size: 0.9em;
+    }
+
+    #results-table th,
+    #results-table td {
+      padding: 6px 8px;
+      border-bottom: 1px solid #ddd;
+      vertical-align: top;
+      word-wrap: break-word; /* allow wrapping inside cells */
+      white-space: normal;
+    }
+
+    #results-table thead th {
+      position: sticky;
+      top: 0;
+      background: #ddd;
+      z-index: 2;
+    }
+  </style>
+
+</head>
+<body>
+  <h1>WASM Test Runner</h1>
+
+  <div id="results-wrapper">
+    <table id="results-table" width="100%">
+      <thead>
+      <tr style="height: 30px;"><td style="background-color: #ddddff;" colspan="6">
+        <div id="test-summary">
+          <b>TESTS:</b> <b><span class="total_count">0</span></b> &nbsp;&nbsp;&nbsp;
+          <b>PASSED:</b> <span class="pass_count pass">0</span> &nbsp;&nbsp;&nbsp;
+          <b>FAILED:</b> <span class="fail_count fail">0</span> &nbsp;&nbsp;&nbsp;
+          <b>ERRORS:</b> <span class="error_count error">0</span>
+        </div>
+      </td></tr>
+      <tr style="background-color: #dddddd;">
+        <th align="left">File</th>
+        <th align="left">Function</th>
+        <th align="left">Status</th>
+        <th align="left">Input</th>
+        <th align="left">Output</th>
+        <th align="left">Expected</th>
+      </tr>
+      </thead>
+    </table>
+  </div>
+
+  <script>
+    // --- Configuration ---
+    const EPSILON = 1e-9; // tolerance for float comparisons
+
+    // === Reserved input region (bump allocator) ===
+    // 10 pages = 655,360 bytes total; reserve everything after 500 KiB for test inputs.
+    const INPUT_REGION_START =  8 * 64 * 1024;  // 524,288 (8 * 64k)
+    const INPUT_REGION_END   = 10 * 64 * 1024;  // 655,360 (10 * 64 KiB)
+
+    // --- Test cases (yours, unchanged) ---
+    const testCases = [
+      { id: 0, fun_name: "Get91", args: [], expected: 91 },
+
+      { id: 1, fun_name: "EchoInt", args: [42], expected: 42 },
+      { id: 1, fun_name: "EchoInt", args: [0], expected: 0 },
+      { id: 1, fun_name: "EchoInt", args: [-1000000], expected: -1000000 },
+
+      { id: 2, fun_name: "AddInts", args: [10, 20], expected: 30 },
+      { id: 2, fun_name: "AddInts", args: [10, -20], expected: -10 },
+      { id: 2, fun_name: "AddInts", args: [-100000, 3000], expected: -97000 },
+
+      { id: 3, fun_name: "MultInts", args: [3, 3], expected: 9 },
+      { id: 3, fun_name: "MultInts", args: [-100, 5], expected: -500 },
+      { id: 3, fun_name: "MultInts", args: [-10000, -100], expected: 1000000 },
+
+      { id: 4, fun_name: "ItoD", args: [2], expected: 2.0 },
+      { id: 4, fun_name: "ItoD", args: [1000], expected: 1000.0 },
+      { id: 4, fun_name: "ItoD", args: [-50], expected: -50.0 },
+
+      { id: 5, fun_name: "GCD", args: [18, 27], expected: 9 },
+      { id: 5, fun_name: "GCD", args: [91, 169], expected: 13 },
+      { id: 5, fun_name: "GCD", args: [3846, 3141], expected: 3 },
+      { id: 5, fun_name: "GCD", args: [5823, 10000000], expected: 1 },
+
+      { id: 6, fun_name: "Collatz", args: [10], expected: 6 },
+      { id: 6, fun_name: "Collatz", args: [200], expected: 26 },
+      { id: 6, fun_name: "Collatz", args: [1001], expected: 142 },
+
+      { id: 7, fun_name: "CompareD", args: [1000, 1001], expected: -1 },
+      { id: 7, fun_name: "CompareD", args: [-1000, -1001], expected: 1 },
+      { id: 7, fun_name: "CompareD", args: [7,7], expected: 0 },
+
+      { id: 8, fun_name: "CountDivSeven", args: [8, 800], expected: 113 },
+      { id: 8, fun_name: "CountDivSeven", args: [8, 13], expected: 0 },
+      { id: 8, fun_name: "CountDivSeven", args: [700, 707], expected: 2 },
+
+      { id: 9, fun_name: "IsMultiple", args: [100,20], expected: 1 },
+      { id: 9, fun_name: "IsMultiple", args: [100,21], expected: 0 },
+      { id: 9, fun_name: "FindNextMult5Not10", args: [13], expected: 15 },
+      { id: 9, fun_name: "FindNextMult5Not10", args: [106], expected: 115 },
+
+      { id: 10, fun_name: "Mult", args: [7.5, 13], expected: 97.5 },
+      { id: 10, fun_name: "Mult4", args: [0.5, 4, 100.5, 3], expected: 603 },
+      { id: 10, fun_name: "Mult4", args: [2.5, 3.5, 4.5, -2], expected: -78.75 },
+
+      { id: 11, fun_name: "Fibonacci", args: [1], expected: 1 },
+      { id: 11, fun_name: "Fibonacci", args: [3], expected: 2 },
+      { id: 11, fun_name: "Fibonacci", args: [8], expected: 21 },
+
+      { id: 12, fun_name: "IsPrime", args: [89], expected: 1 },
+      { id: 12, fun_name: "IsPrime", args: [91], expected: 0 },
+      { id: 12, fun_name: "FindPrime", args: [6], expected: 7 },
+      { id: 12, fun_name: "FindPrime", args: [90], expected: 97 },
+      { id: 12, fun_name: "FindPrime", args: [999], expected: 1009 },
+
+      { id: 13, fun_name: "Hello", args: [], expected: "Hello World!" },
+
+      { id: 14, fun_name: "HelloPlus", args: [], expected: "Hello World!" },
+
+      { id: 15, fun_name: "One", args: [], expected: "ONE" },
+
+      { id: 16, fun_name: "TwentyOne", args: [], expected: "TWENTYone" },
+
+      { id: 17, fun_name: "Bracketize", args: ["abc"], expected: "[abc]" },
+      { id: 17, fun_name: "Bracketize", args: ["Longer test"], expected: "[Longer test]" },
+      { id: 17, fun_name: "Bracketize", args: ["The quick brown fox jumped over the lazy dog."], expected: "[The quick brown fox jumped over the lazy dog.]" },
+
+      { id: 18, fun_name: "MultiPlus", args: [0], expected: "Result:A!!" },
+      { id: 18, fun_name: "MultiPlus", args: [9], expected: "Result:J!!" },
+      { id: 18, fun_name: "MultiPlus", args: [25], expected: "Result:Z!!" },
+
+      { id: 19, fun_name: "LetterG", args: [], expected: 71 },
+
+      { id: 20, fun_name: "ToLetter", args: [0], expected: 65 },
+      { id: 20, fun_name: "ToLetter", args: [10], expected: 75 },
+      { id: 20, fun_name: "ToLetter", args: [25], expected: 90 },
+
+      { id: 21, fun_name: "At", args: ["ABCDE", 3], expected: 68 },
+      { id: 21, fun_name: "At", args: ["012345", 5], expected: 53 },
+      { id: 21, fun_name: "At", args: ["Testing!!!", 10], expected: -1 },
+      { id: 21, fun_name: "At", args: ["Ahhhh...", -10], expected: -1 },
+
+      { id: 22, fun_name: "SetAt", args: ["ABC", 1, 'R'], expected: "ARC" },
+      { id: 22, fun_name: "SetAt", args: ["1000700", 4, 48], expected: "1000000" },
+      { id: 22, fun_name: "SetAt", args: ["1000700", 4, '0'], expected: "1000000" },
+
+      { id: 23, fun_name: "OrderCat", args: ["AB", "CDEF"], expected: "ABCDEF" },
+      { id: 23, fun_name: "OrderCat", args: ["ABCD", "EF"], expected: "EFABCD" },
+      { id: 23, fun_name: "OrderCat", args: ["0129345678", "ABCDEFGHI"], expected: "ABCDEFGHI0129345678" },
+
+      { id: 24, fun_name: "ToUpperL", args: [100], expected: 68 },
+      { id: 24, fun_name: "ToUpper", args: ["abc"], expected: "ABC" },
+      { id: 24, fun_name: "ToUpper", args: ["tEsTiNg"], expected: "TESTING" },
+      
+      { id: 25, fun_name: "AddPadding", args: ["Start!", 10, "++"], expected: "Start!++++" },
+      { id: 25, fun_name: "AddPadding", args: ["Too Long Already", 9, "??"], expected: "Too Long Already" },
+      { id: 25, fun_name: "AddPadding", args: ["LOTS", 11, "!!"], expected: "LOTS!!!!!!!!" },
+
+      { id: 26, fun_name: "Duplicate", args: ["Ding", 2], expected: "DingDing" },
+      { id: 26, fun_name: "Duplicate", args: ["Ho", 3], expected: "HoHoHo" },
+      { id: 26, fun_name: "Duplicate", args: ["TickTock", 8], expected: "TickTockTickTockTickTockTickTockTickTockTickTockTickTockTickTock" },
+
+      { id: 27, fun_name: "String2UInt", args: ["100"], expected: 100 },
+      { id: 27, fun_name: "String2UInt", args: ["12345"], expected: 12345 },
+      { id: 27, fun_name: "String2UInt", args: ["42"], expected: 42 },
+
+      { id: 28, fun_name: "Int2String", args: [100], expected: "100" },
+      { id: 28, fun_name: "Int2String", args: [12345], expected: "12345" },
+      { id: 28, fun_name: "Int2String", args: [-42], expected: "-42" },
+
+      { id: 29, fun_name: "MDBold", args: ["Bold"], expected: "**Bold**" },
+      { id: 29, fun_name: "MDItal", args: ["Ital"], expected: "_Ital_" },
+      { id: 29, fun_name: "MDCode", args: ["Code"], expected: "`Code`" },
+      { id: 29, fun_name: "MD", args: ["Text", 0], expected: "Text" },
+      { id: 29, fun_name: "MD", args: ["Text", 1], expected: "**Text**" },
+      { id: 29, fun_name: "MD", args: ["Text", 2], expected: "_Text_" },
+      { id: 29, fun_name: "MD", args: ["Text", 3], expected: "`Text`" },
+
+      { id: 30, fun_name: "Reverse", args: ["Testing"], expected: "gnitseT" },
+      { id: 30, fun_name: "Reverse", args: ["desserts"], expected: "stressed" },
+    ];
+
+    // --- Summary info ---
+    let test_count = testCases.length;
+    let pass_count = 0;
+    let fail_count = 0;
+    let error_count = 0;
+
+    const summary_div = document.getElementById('test-summary');
+    const results_table = document.getElementById('results-table');
+
+    function UpdateSummary() {
+      summary_div.querySelector('.total_count').textContent = test_count;
+      summary_div.querySelector('.pass_count').textContent = pass_count;
+      summary_div.querySelector('.fail_count').textContent = fail_count;
+      summary_div.querySelector('.error_count').textContent = error_count;
+    }
+    UpdateSummary();
+
+    // --- Helpers ---
+    function isNumber(x) { return typeof x === 'number' && Number.isFinite(x); }
+
+    function nearlyEqual(a, b, eps = EPSILON) {
+      if (!isNumber(a) || !isNumber(b)) return false;
+      if (Object.is(a, b)) return true; // handles +0/-0
+      const diff = Math.abs(a - b);
+      if (diff <= eps) return true;
+      return diff <= eps * Math.max(1, Math.abs(a), Math.abs(b));
+    }
+
+    function marshalArgs(args) {
+      // Convert 1-char strings to Unicode code points; leave numbers unchanged
+      return args.map(v => {
+        if (typeof v === 'string') {
+          const cp = v.codePointAt(0);
+          return cp !== undefined ? cp : 0;
+        }
+        return v;
+      });
+    }
+
+    // Read a null-terminated ASCII string from linear memory
+    function readCString(memory, ptr, maxLen = 65536) {
+      if (!(memory instanceof WebAssembly.Memory)) {
+        throw new Error("No exported memory to read string");
+      }
+      if (!Number.isInteger(ptr) || ptr < 0) {
+        throw new Error(`Invalid string pointer: ${ptr}`);
+      }
+
+      const bytes = new Uint8Array(memory.buffer);
+      const end = Math.min(bytes.length, ptr + maxLen);
+      let out = '';
+      for (let i = ptr; i < end; ++i) {
+        const b = bytes[i];
+        if (b === 0) break;           // null terminator
+        out += (b < 0x80) ? String.fromCharCode(b) : '?'; // ASCII only per spec
+      }
+      return out;
+    }
+
+    // Decide how to present result based on expected type.
+    // If expected is a string, try pointer->C-string; else use previous behavior.
+    function presentOutputBasedOnExpected(raw, expected, instance) {
+      if (typeof expected === 'string') {
+        if (typeof raw === 'number' && instance?.exports?.memory instanceof WebAssembly.Memory) {
+          return readCString(instance.exports.memory, raw);
+        }
+        // Fallback: treat as single char code (old char tests)
+        if (typeof raw === 'number') {
+          return String.fromCodePoint(raw >>> 0);
+        }
+        return String(raw);
+      }
+      return raw;
+    }
+
+    function compareResults(got, expected) {
+      if (typeof expected === 'string') {
+        return got === expected;
+      } else if (Number.isInteger(expected)) {
+        return Number.isFinite(got) && (got | 0) === (expected | 0);
+      } else if (isNumber(expected)) {
+        return nearlyEqual(Number(got), expected, EPSILON);
+      }
+      return Object.is(got, expected);
+    }
+
+    // ASCII encoder: per project spec, non-ASCII bytes become '?'
+    function asciiBytes(str) {
+      const out = new Uint8Array(str.length + 1); // +1 for NUL
+      let i = 0;
+      for (; i < str.length; ++i) {
+        const cp = str.codePointAt(i);
+        // Skip surrogate pair's low unit when we consumed a non-BMP cp
+        if (cp > 0xFFFF) i++;
+        out[i] = (cp < 0x80) ? cp : 0x3F; // '?' for non-ASCII
+      }
+      out[i] = 0; // NUL terminator
+      return out;
+    }
+
+    function ensureMemoryForInputs(memory) {
+      if (!(memory instanceof WebAssembly.Memory)) {
+        throw new Error('Module does not export "memory"; required for string args.');
+      }
+      // Ensure the reserved region exists
+      if (memory.buffer.byteLength < INPUT_REGION_END) {
+        // If students exposed a growable memory, we could grow; by spec they allocate 10 pages, so we just check.
+        throw new Error(`Exported memory (${memory.buffer.byteLength} bytes) smaller than required ${INPUT_REGION_END} bytes.`);
+      }
+    }
+
+    function writeCStringAt(memory, ptr, str) {
+      const bytes = asciiBytes(str);
+      const view = new Uint8Array(memory.buffer);
+      if (ptr < 0 || ptr + bytes.length > view.length) {
+        throw new Error(`Insufficient memory to write string at ${ptr} (len ${bytes.length}).`);
+      }
+      view.set(bytes, ptr);
+      return { ptr, len: bytes.length - 1 }; // exclude NUL in "len"
+    }
+
+    // Prepare arguments: 
+    // - one-char strings => char code (i32)
+    // - strings length>1 or {str: "..."} => write in memory and pass pointer
+    function prepareArgs(instance, rawArgs) {
+      const mem = instance.exports?.memory;
+      let cursor = INPUT_REGION_START;
+      const prepared = [];
+
+      for (const a of rawArgs) {
+        // Object form {str: "..."} forces pointer-string (allows empty strings)
+        if (a && typeof a === 'object' && Object.prototype.hasOwnProperty.call(a, 'str')) {
+          const s = String(a.str);
+          ensureMemoryForInputs(mem);
+          const { ptr, len } = writeCStringAt(mem, cursor, s);
+          prepared.push(ptr | 0);
+          cursor += (len + 1); // include NUL; no extra alignment needed
+          continue;
+        }
+
+        if (typeof a === 'string') {
+          if (a.length <= 1) {
+            // Char argument
+            const cp = a.length ? a.codePointAt(0) : 0;
+            prepared.push((cp ?? 0) | 0);
+          } else {
+            // Multi-char => pointer string
+            ensureMemoryForInputs(mem);
+            const { ptr, len } = writeCStringAt(mem, cursor, a);
+            prepared.push(ptr | 0);
+            cursor += (len + 1);
+          }
+          continue;
+        }
+
+        // Numbers pass through as-is
+        prepared.push(a);
+      }
+
+      // Optional: guard against overflow of reserved region
+      if (cursor > INPUT_REGION_END) {
+        throw new Error(`Input strings exceed reserved memory region (${INPUT_REGION_START}..${INPUT_REGION_END}).`);
+      }
+
+      return prepared;
+    }
+
+    // Allow WAT to use import "Math pow", so expose Math.pow there.
+    // Also mirror common imports under "env" in case some students use that namespace.
+    const importObject = {
+      Math: {
+        pow: Math.pow,
+      },
+      env: {
+        pow: Math.pow,
+
+        floor: Math.floor,
+        ceil: Math.ceil,
+        sqrt: Math.sqrt,
+
+        // (Optional) no-op debug prints students can import
+        print_i32: (_)=>{},
+        print_f64: (_)=>{},
+      },
+    };
+
+    async function fetchWasm(filename) {
+      if ('instantiateStreaming' in WebAssembly) {
+        try {
+          const resp = await fetch(filename);
+          const ctype = resp.headers.get('Content-Type') || '';
+          if (resp.ok && ctype.includes('application/wasm')) {
+            const { instance } = await WebAssembly.instantiateStreaming(resp, importObject);
+            return instance;
+          }
+          const buf = await resp.arrayBuffer();
+          const { instance } = await WebAssembly.instantiate(buf, importObject);
+          return instance;
+        } catch (_) {
+          const resp = await fetch(filename);
+          if (!resp.ok) throw new Error(`Missing file ${filename}`);
+          const buf = await resp.arrayBuffer();
+          const { instance } = await WebAssembly.instantiate(buf, importObject);
+          return instance;
+        }
+      } else {
+        const resp = await fetch(filename);
+        if (!resp.ok) throw new Error(`Missing file ${filename}`);
+        const buf = await resp.arrayBuffer();
+        const { instance } = await WebAssembly.instantiate(buf, importObject);
+        return instance;
+      }
+    }
+
+
+    async function runTest(test, row) {
+      const filename = "current/test-" + test.id.toString().padStart(2, '0') + ".wasm";
+      const status_cell   = row.cells[2];
+      const input_cell    = row.cells[3];
+      const output_cell   = row.cells[4];
+      const expected_cell = row.cells[5];
+
+      try {
+        const instance = await fetchWasm(filename);
+
+        const fn = instance.exports[test.fun_name];
+        if (typeof fn !== 'function') {
+          throw new Error(`Export '${test.fun_name}' not found`);
+        }
+
+        // Prepare args (writes strings into memory and replaces with pointers)
+        const args = prepareArgs(instance, test.args);
+
+        input_cell.textContent = JSON.stringify(test.args);
+
+        const rawResult = fn.apply(null, args);
+        const shownResult = presentOutputBasedOnExpected(rawResult, test.expected, instance);
+
+        function formatValueForDisplay(v) {
+          if (typeof v === 'string') return `"${v}"`;   // add quotes around strings
+          return String(v);                             // numbers, bools, etc.
+        }
+
+        output_cell.textContent = formatValueForDisplay(shownResult);
+        expected_cell.textContent = formatValueForDisplay(test.expected);
+
+        if (compareResults(shownResult, test.expected)) {
+          status_cell.textContent = "PASS";
+          status_cell.className = "result pass";
+          pass_count++;
+        } else {
+          status_cell.textContent = "FAIL";
+          status_cell.className = "result fail";
+          fail_count++;
+        }
+        UpdateSummary();
+      } catch (error) {
+        status_cell.textContent = "ERROR";
+        status_cell.className = "result error";
+        input_cell.textContent = JSON.stringify(test.args);
+        output_cell.textContent = `ERROR: ${error.message}`;
+        expected_cell.textContent = String(test.expected);
+        error_count++;
+        UpdateSummary();
+      }
+    }
+
+    function runTestsAsync() {
+      testCases.forEach(test => {
+        const row = results_table.insertRow(-1);
+        if (test.id % 2 === 0) row.classList.add("evenrow");
+        else row.classList.add("oddrow");
+
+        const filename = "current/test-" + test.id.toString().padStart(2, '0') + ".wasm";
+
+        const file_cell = row.insertCell(0);
+        file_cell.textContent = filename;
+
+        const fun_cell = row.insertCell(1);
+        fun_cell.textContent = test.fun_name;
+
+        const status_cell = row.insertCell(2);
+        status_cell.textContent = 'Waiting...';
+        status_cell.className = 'result waiting';
+
+        // Pre-create remaining cells so column counts stay consistent
+        row.insertCell(3).textContent = '—'; // input
+        row.insertCell(4).textContent = '—'; // output
+        row.insertCell(5).textContent = '—'; // expected
+
+        runTest(test, row);
+      });
+    }
+
+    // Initialize counts and kick off tests
+    UpdateSummary();
+    // Show total immediately
+    summary_div.querySelector('.total_count').textContent = testCases.length;
+    runTestsAsync();
+  </script>
+</body>
+</html>

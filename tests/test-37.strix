@@ -1,0 +1,4 @@
+// ERROR: Cannot index into a non-array type.
+function ErrorFun(int x) : int {
+  return x[7];
+}

@@ -1,0 +1,2 @@
+// Test the simplest possible function, returning a fixed int value.
+function Get91() : int { return 91; }

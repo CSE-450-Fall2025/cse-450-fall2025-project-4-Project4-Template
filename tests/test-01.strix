@@ -1,0 +1,2 @@
+// Test the simplest I/O function with an int, passing a value through.
+function EchoInt(int x) : int { return x; }

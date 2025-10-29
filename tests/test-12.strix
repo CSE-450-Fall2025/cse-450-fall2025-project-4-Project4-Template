@@ -1,0 +1,25 @@
+// Test if a value is prime.
+function IsPrime(int value) : int {
+  int is_prime = 1;
+  double sqrt = value ** 0.5;
+  // We only need to test divisors up to square root, so stop there.
+  int test_val = 2;
+  while (is_prime) {
+    if (test_val > sqrt) break;
+    if (value % test_val == 0) {
+      is_prime = 0;
+    }
+    test_val = test_val + 1;
+  }
+  return is_prime;
+}
+// Find the next prime starting at a given value.
+function FindPrime(int value) : int {
+  while (1) {  // Infinite loop until break
+    int is_prime = IsPrime(value);
+    if (is_prime) break;  // Prime found, exit loop
+    value = value + 1;
+  }
+
+  return value;
+}

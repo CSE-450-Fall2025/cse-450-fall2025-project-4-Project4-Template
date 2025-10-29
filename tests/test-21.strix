@@ -1,0 +1,6 @@
+// Safe indexing (a test of the size function)
+function At(string str, int index) : int {
+  if (index < 0) return -1;
+  if (index >= #str) return -1;
+  return str[index];
+}

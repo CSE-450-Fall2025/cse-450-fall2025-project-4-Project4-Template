@@ -1,0 +1,5 @@
+// Test >= operator by ordering strings by length.
+function OrderCat(string word1, string word2) : string {
+  if (#word1 >= #word2) return word2 + word1;
+  return word1 + word2;
+}

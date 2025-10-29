@@ -1,0 +1,6 @@
+// Try all three types of Plus operator
+function MultiPlus(int let_id) : string {
+  let_id = let_id + 65; // Increment let_id to be ASCII code.
+  string result = "Result:" + let_id; // Place new letter at end of result.
+  return result + "!!";
+}

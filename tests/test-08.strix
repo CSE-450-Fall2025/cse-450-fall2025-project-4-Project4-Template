@@ -1,0 +1,16 @@
+// Test continue.
+// Count the number of ints divisible by seven between two input values.
+function CountDivSeven(int min, int max) : int {
+  int value = min;
+  int count = 0;
+  // Adjust start value if floor is not included in min.
+  while (value <= max) {
+    if (value % 7 != 0) {
+      value = value + 1;
+      continue;
+    }
+    count = count + 1;
+    value = value + 7;
+  }
+  return count;
+}

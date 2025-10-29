@@ -1,0 +1,5 @@
+// Indexing
+function LetterG() : int {
+  string s = "AUGMENT";
+  return s[2];
+}

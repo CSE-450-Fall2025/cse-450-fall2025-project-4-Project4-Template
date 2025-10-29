@@ -1,0 +1,17 @@
+// Convert a string to all UPPERCASE
+function ToUpperL(int l) : int {
+  if (l >= 97) { // Test if between 'a' and 'z'
+    if (l <= 122) {
+      return l - 32;  // Shift by 'A' - 'a'
+    }
+  }
+  return l;
+}
+function ToUpper(string str) : string {
+  int index = 0;
+  while (index < #str) {
+    str[index] = ToUpperL(str[index]);
+    index = index + 1;
+  }
+  return str;
+}

@@ -1,0 +1,22 @@
+// Trying some dynamic controls with strings.
+function MDBold(string in) : string {
+  return "**" + in + "**";
+}
+function MDItal(string in) : string {
+  return "_" + in + "_";
+}
+function MDCode(string in) : string {
+  return "`" + in + "`";
+}
+// Mode 0 = plain text
+// Mode 1 = bold
+// Mode 2 = italics
+// Mode 3 = code
+// Mode 4+ = error
+function MD(string text, int mode) : string {
+  if (mode == 0) return text;
+  if (mode == 1) return MDBold(text);
+  if (mode == 2) return MDItal(text);
+  if (mode == 3) return MDCode(text);
+  return "ERROR!";
+}

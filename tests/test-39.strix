@@ -1,0 +1,4 @@
+// ERROR: Cannot check size on a non-string type.
+function ErrorFun(int x) : int {
+  return #x;
+}

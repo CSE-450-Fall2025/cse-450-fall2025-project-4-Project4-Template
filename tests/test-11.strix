@@ -1,0 +1,5 @@
+// Test recursive function calls.
+function Fibonacci(int id) : int {
+  if (id < 2) return id;
+  return Fibonacci(id-1) + Fibonacci(id-2);
+}

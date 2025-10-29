@@ -1,0 +1,4 @@
+// Since ints should auto convert to doubles, write a function to force the conversion.
+function ItoD(int val) : double {
+  return val;
+}

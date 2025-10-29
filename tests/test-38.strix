@@ -1,0 +1,4 @@
+// ERROR: Index values must be type int.
+function ErrorFun(string x) : int {
+  return x["here"];
+}

@@ -1,0 +1,7 @@
+// Dynamic Indexing
+function ToLetter(int x) : int {
+  if (x < 0) x = 26;
+  else if (x > 26) x = 26;
+  string s = "ABCDEFGHIJKLMNOPQRSTUVWXYZ?";
+  return s[x];
+}

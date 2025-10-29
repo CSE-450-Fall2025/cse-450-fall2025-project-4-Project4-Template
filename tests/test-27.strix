@@ -1,0 +1,12 @@
+// Convert a string into an (unsigned) int.
+function String2UInt(string in) : int {
+  if (#in == 0) return 0;
+  int out = 0;
+  int pos = 0;
+  while (pos < #in) {
+    out = out * 10;
+    out = out + in[pos] - 48; // ASCII 48 is '0'
+    pos = pos + 1;
+  }
+  return out;
+}

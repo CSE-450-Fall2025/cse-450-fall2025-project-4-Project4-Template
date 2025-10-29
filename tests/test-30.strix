@@ -1,0 +1,13 @@
+// Make sure we can index into the result of a function call.
+function Reverse(string str) : string {
+  string out = str;
+  int i = 0;
+  while (i < #str) {
+    out[i] = str[#str - i - 1];
+    i = i + 1;
+  }
+  return out;
+}
+function RIndex(string str, int id) : int {
+  return Reverse(str)[id];
+}

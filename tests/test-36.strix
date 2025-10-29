@@ -1,0 +1,4 @@
+// ERROR: Cannot add a string to a double.
+function ErrorFun(double x) : double {
+  return x + "ahhh!";
+}
